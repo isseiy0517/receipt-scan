@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 'お試し2';
+  var VERSION = 'お試し3';
   var IDLE_MS = 30 * 60 * 1000;      // 30分さわらなければ、作業者の選択にもどす
   var SEND_LIMIT_MS = 90 * 1000;
   var RETRY_MS = [5000, 15000, 30000];
@@ -410,6 +410,7 @@
       S.workers.forEach(function (w) { if (w.id === S.worker.id) w.today = j.today; });
       show('done');
       setTimeout(function () { if (S.view === 'done') { known() ? shoot() : pickWorker(); } }, 1500);
+      api({ a: 'look', k: load('key') }).catch(function () { });   // 同じ領収書がないかを裏で調べてもらう。結果は職員のシートに出るだけで、失敗しても作業には関係ない
     }).catch(function (e) {
       S.sending = false;
       var code = (e && e.code) || 'server', again = !e || e.retry !== false;
