@@ -2,10 +2,12 @@
 (function () {
   'use strict';
 
-  var VERSION = 'お試し3';
+  var BUILD = 4;                     // version.txt・index.html の ?v= と同じ数にする。上げて公開すると、iPadが自分で読み直す
+  var VERSION = 'お試し' + BUILD;
   var IDLE_MS = 30 * 60 * 1000;      // 30分さわらなければ、作業者の選択にもどす
   var SEND_LIMIT_MS = 90 * 1000;
   var RETRY_MS = [5000, 15000, 30000];
+  var SHOTS = 5, SHOT_WAIT = 250, SHOT_GAP = 160;   // 1回の撮影で見るコマ数・押した時のゆれが収まるまで・コマの間（ミリ秒）
   var $ = function (id) { return document.getElementById(id); };
   var VIEWS = ['message', 'home', 'pick', 'shoot', 'check', 'fix', 'saving', 'done', 'fail'];
   var S = { view: '', workers: [], companies: [], worker: null, company: null, today: 0, photo: null, busy: false, stream: null, sending: false, tries: 0, timer: 0, touched: Date.now(), day: new Date().toDateString(), lastSec: '', cropSec: '' };
@@ -108,6 +110,26 @@
 
   function boot() {
     message('読み込んでいます', 'そのまま待ってください');
+    renew().then(function (going) { if (!going) enter(); });
+  }
+  // 新しい版が出ていたら読み直す。送っていない写真がある時・確かめられない時は、今の版のまま進む
+  function renew() {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 4000);
+    return pending('get').then(function (p) {
+      if (p) return false;
+      return fetch('version.txt?t=' + Date.now(), { cache: 'no-store', credentials: 'omit', signal: c.signal }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (x) {
+        x = x.trim();
+        if (!/^\d{1,6}$/.test(x) || Number(x) <= BUILD) return false;
+        // 置き場所の古い控えが返ることがある。同じ版への読み直しは、10分あけて3回まで
+        var last = (load('tried') || '').split(' '), n = last[0] === x ? Number(last[1]) : 0;
+        if (n >= 3 || (n && Date.now() - Number(last[2]) < 600000)) return false;
+        store('tried', x + ' ' + (n + 1) + ' ' + Date.now());
+        location.reload();
+        return true;
+      });
+    }).catch(function () { return false; }).then(function (going) { clearTimeout(t); return going; });
+  }
+  function enter() {
     api({ a: 'boot', k: load('key') }).then(function (j) {
       S.workers = j.workers; S.companies = j.companies;
       return pending('get').catch(function () { return null; });
@@ -184,15 +206,49 @@
   function note(t) { $('cam-note').textContent = t; $('cam-note').hidden = !t; }
   function diag() {
     var v = $('video');
-    $('diag').textContent = VERSION + '　映像 ' + v.videoWidth + '×' + v.videoHeight + (S.lastSec ? '　切り抜き ' + S.cropSec + '秒　保存 ' + S.lastSec + '秒' : '');
+    $('diag').textContent = VERSION + '　映像 ' + v.videoWidth + '×' + v.videoHeight + (S.frame ? '　' + S.frame + 'コマ目' : '') + (S.lastSec ? '　切り抜き ' + S.cropSec + '秒　保存 ' + S.lastSec + '秒' : '');
   }
 
   // 大きすぎる写真は長い辺3264までに縮める
-  function toCanvas(src, w, h) {
-    var k = Math.min(1, 3264 / Math.max(w, h)), c = document.createElement('canvas');
-    c.width = Math.round(w * k); c.height = Math.round(h * k);
-    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  function toCanvas(src, w, h, old) {
+    var k = Math.min(1, 3264 / Math.max(w, h)), c = old || document.createElement('canvas'), x = Math.round(w * k), y = Math.round(h * k);
+    if (c.width !== x || c.height !== y) { c.width = x; c.height = y; }
+    c.getContext('2d').drawImage(src, 0, 0, x, y);
     return c;
+  }
+  // くっきり度。まん中を等倍で見て、となりの点との明るさの差が大きいほどくっきり。同じ物を続けて撮ったコマどうしを比べるためのもの
+  function crisp(c) {
+    var w = Math.min(1200, c.width), h = Math.min(1200, c.height), s = document.createElement('canvas'), sum = 0, x, y, i;
+    s.width = w; s.height = h;
+    var g = s.getContext('2d', { willReadFrequently: true });
+    g.drawImage(c, (c.width - w) >> 1, (c.height - h) >> 1, w, h, 0, 0, w, h);
+    var d = g.getImageData(0, 0, w, h).data, row = w * 8;
+    drop(s);
+    for (y = 0; y < h - 2; y++) for (x = 0, i = y * w * 4 + 1; x < w - 2; x++, i += 4) {
+      var p = d[i + 8] - d[i], q = d[i + row] - d[i];
+      sum += p * p + q * q;
+    }
+    return sum;
+  }
+  function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  // 続けて何コマか見て、一番くっきりした1コマを返す。大きなcanvasは同時に2枚まで
+  function burst(v) {
+    var best = null, spare = null, top = -1, n = 0;
+    function step() {
+      if (S.view !== 'shoot' || !live() || !v.videoWidth) throw new Error('カメラ');
+      spare = toCanvas(v, v.videoWidth, v.videoHeight, spare);
+      var score = crisp(spare);
+      n++;
+      if (score > top) { var t = best; best = spare; spare = t; top = score; S.frame = n; }
+      return n < SHOTS ? wait(SHOT_GAP).then(step) : null;
+    }
+    function end() { if (spare) drop(spare); spare = null; }
+    return wait(SHOT_WAIT).then(step).then(function () { end(); return best; }, function (e) {
+      end();
+      if (best && S.view === 'shoot') return best;   // 途中でカメラが止まっても、撮れた分で進む
+      if (best) drop(best);
+      throw e;
+    });
   }
   function toJpeg(c) {
     return new Promise(function (ok, ng) { c.toBlob(function (b) { b ? ok(b) : ng(new Error('写真')); }, 'image/jpeg', 0.85); });
@@ -227,18 +283,22 @@
   }
 
   // 撮った写真を受け取り、切り抜いて確認画面へ。切り抜きでつまずいても、元の写真で先へ進む
-  function take(src, w, h) {
+  function take(get, text) {
     if (S.busy) return;
     S.busy = true; $('finish').disabled = true;
-    var at = Date.now(), c = null, quad = null;
+    var at = Date.now(), t0 = at, c = null, quad = null;
     function free() { S.busy = false; $('finish').disabled = false; if (c) drop(c); }
-    note('写真を整えています');
-    return new Promise(function (ok) { c = toCanvas(src, w, h); ok(toJpeg(c)); }).then(function (orig) {
+    note(text);
+    return new Promise(function (ok) { ok(get()); }).then(function (got) {
+      c = got; t0 = Date.now();
+      note('写真を整えています');
+      return toJpeg(c);
+    }).then(function (orig) {
       return new Promise(function (ok) { setTimeout(ok, 30); }).then(function () {   // 「整えています」を画面に出してから重い処理をする
         quad = findPaper(c);
         return quad ? cutOut(c, quad) : orig;
       }).catch(function () { quad = null; return orig; }).then(function (b) {
-        S.cropSec = ((Date.now() - at) / 1000).toFixed(1);
+        S.cropSec = ((Date.now() - t0) / 1000).toFixed(1);
         free();
         if (S.view === 'shoot') { S.photo = { blob: b, orig: orig, quad: quad, at: at }; check(); }
       });
@@ -250,14 +310,14 @@
     if (!v.videoWidth || $('shot').disabled) return;
     if (!live()) { stopCamera(); return startCamera(); }
     $('shot').disabled = true;
-    take(v, v.videoWidth, v.videoHeight);
+    take(function () { return burst(v); }, 'うごかさないで');
   });
 
   $('native').addEventListener('change', function () {
     var f = this.files && this.files[0], im = new Image();
     this.value = '';
     if (!f) return;
-    im.onload = function () { take(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(im.src); };
+    im.onload = function () { take(function () { S.frame = 0; return toCanvas(im, im.naturalWidth, im.naturalHeight); }, '写真を整えています'); URL.revokeObjectURL(im.src); };
     im.onerror = shoot;
     im.src = URL.createObjectURL(f);
   });
