@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="領収書スキャン">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<title>領収書スキャン</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<main id="v-message" class="view center">
+  <div class="card">
+    <h1 id="msg-title">読み込んでいます</h1>
+    <p id="msg-text"></p>
+    <button id="msg-button" class="btn main" type="button" hidden></button>
+    <button id="msg-sub" class="btn sub" type="button" hidden></button>
+  </div>
+</main>
+
+<main id="v-home" class="view center" hidden>
+  <div class="card">
+    <h1>ホーム画面に入れてください</h1>
+    <ol class="steps">
+      <li>画面の上の共有ボタン <span class="key" aria-label="四角に上矢印">□↑</span> を押す</li>
+      <li>「ホーム画面に追加」を押す</li>
+      <li>ホーム画面にできたアイコンから開く</li>
+    </ol>
+    <p class="note">職員が1台につき1回だけ行います。</p>
+  </div>
+</main>
+
+<main id="v-pick" class="view" hidden>
+  <header class="bar"><h1 id="pick-title"></h1><button id="pick-back" class="btn small" type="button" hidden>もどる</button></header>
+  <div id="pick-list" class="picks"></div>
+</main>
+
+<main id="v-shoot" class="view work" hidden>
+  <header class="bar">
+    <div class="who"><span class="company js-company"></span><span class="sub-line"><span class="js-worker"></span>　きょう <b class="js-today">0</b> 枚</span></div>
+    <button id="finish" class="btn small" type="button">作業をおわる</button>
+  </header>
+  <div class="stage"><video id="video" playsinline muted autoplay></video><p id="cam-note" class="stage-note" hidden></p></div>
+  <div class="actions">
+    <button id="shot" class="btn main big" type="button" disabled>撮影する</button>
+    <label id="native-label" class="btn main big" for="native" hidden>iPadのカメラで撮る</label>
+    <input id="native" type="file" accept="image/*" capture="environment">
+    <p id="diag" class="diag"></p>
+  </div>
+</main>
+
+<main id="v-check" class="view work" hidden>
+  <header class="bar">
+    <div class="who"><span class="company js-company"></span><span class="sub-line"><span class="js-worker"></span>　きょう <b class="js-today">0</b> 枚</span></div>
+  </header>
+  <div class="stage"><img id="preview" alt="撮影した領収書"></div>
+  <div class="actions two">
+    <button id="retake" class="btn sub big" type="button">撮り直す</button>
+    <button id="save" class="btn main big" type="button">保存する</button>
+  </div>
+</main>
+
+<main id="v-saving" class="view center" hidden>
+  <div class="card" role="status"><div class="spin" aria-hidden="true"></div><h1>保存しています</h1><p>そのまま待ってください</p></div>
+</main>
+
+<main id="v-done" class="view center ok" hidden>
+  <div class="card" role="status"><div class="mark" aria-hidden="true">✓</div><h1>保存できました</h1><p>きょう <b class="js-today">0</b> 枚</p></div>
+</main>
+
+<main id="v-fail" class="view center ng" hidden>
+  <div class="card" role="alert">
+    <div class="mark" aria-hidden="true">！</div>
+    <h1 id="fail-title">まだ保存できていません</h1>
+    <p id="fail-text"></p>
+    <button id="resend" class="btn main big" type="button">もう一度送る</button>
+    <button id="discard" class="btn sub" type="button" hidden>この写真をすてて撮り直す</button>
+  </div>
+</main>
+
+<script src="app.js?v=1"></script>
+</body>
+</html>
